@@ -1,8 +1,78 @@
-import { and, eq, gte, sql } from "drizzle-orm";
-import { attempts, xpLedger } from "../db/schema";
+import { and, asc, desc, eq, gte, gt, lt, or, sql } from "drizzle-orm";
+import { attempts, users, xpLedger } from "../db/schema";
+import { levelFor } from "../engine/rules";
 import { clock, shiftLocalDays, toDay } from "../lib/clock";
+import { HttpError } from "../lib/http";
 import { getUser, listTrophies, publicPlayer, type Tx } from "./player";
 import { loadMap } from "./quest";
+
+export type LeaderboardEntry = {
+  rank: number;
+  name: string;
+  level: number;
+  xp: number;
+  dailyStreak: number;
+  isGuest: boolean;
+  isCurrentUser: boolean;
+};
+
+const LEADERBOARD_LIMIT = 20;
+
+const leaderboardColumns = {
+  id: users.id,
+  name: users.name,
+  isGuest: users.isGuest,
+  xp: users.xp,
+  dailyStreak: users.dailyStreak,
+};
+
+function formatLeaderboardName(user: { id: number; name: string; isGuest: boolean }): string {
+  return user.isGuest ? `Guest #${user.id}` : user.name;
+}
+
+function toLeaderboardEntry(
+  row: { id: number; name: string; isGuest: boolean; xp: number; dailyStreak: number },
+  rank: number,
+  currentUserId: number,
+): LeaderboardEntry {
+  return {
+    rank,
+    name: formatLeaderboardName(row),
+    level: levelFor(row.xp),
+    xp: row.xp,
+    dailyStreak: row.dailyStreak,
+    isGuest: row.isGuest,
+    isCurrentUser: row.id === currentUserId,
+  };
+}
+
+/** Top 20 students by XP descending, plus the logged-in student's rank and XP. */
+export async function getLeaderboard(db: Tx, userId: number) {
+  const [me] = await db.select(leaderboardColumns).from(users).where(eq(users.id, userId));
+  if (!me) throw new HttpError(401, "Player not found. Please log in again.", "unauthenticated");
+
+  const topRows = await db
+    .select(leaderboardColumns)
+    .from(users)
+    .orderBy(desc(users.xp), asc(users.id))
+    .limit(LEADERBOARD_LIMIT);
+
+  const leaderboard = topRows.map((row, index) => toLeaderboardEntry(row, index + 1, userId));
+  const inTopIdx = topRows.findIndex((row) => row.id === userId);
+
+  let currentUser: LeaderboardEntry;
+  if (inTopIdx >= 0) {
+    currentUser = leaderboard[inTopIdx];
+  } else {
+    const [{ ahead }] = await db
+      .select({ ahead: sql<number>`count(*)::int` })
+      .from(users)
+      .where(or(gt(users.xp, me.xp), and(eq(users.xp, me.xp), lt(users.id, me.id))));
+    currentUser = toLeaderboardEntry(me, ahead + 1, userId);
+  }
+
+  return { leaderboard, currentUser };
+}
 
 export async function getProfile(db: Tx, userId: number) {
   const user = await getUser(db, userId);

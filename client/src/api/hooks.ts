@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "./client";
-import type { CardsResponse, Player, Profile, Providers, QuestMap, Today } from "./types";
+import type { CardsResponse, LeaderboardResponse, Player, Profile, Providers, QuestMap, Today } from "./types";
 
 const retryUnlessClientError = (n: number, e: unknown) => !(e instanceof ApiError && e.status < 500) && n < 2;
 
@@ -31,6 +31,14 @@ export function useCards(topicId: number) {
 export function useProfile() {
   return useQuery({ queryKey: ["profile"], queryFn: () => api.get<Profile>("/profile") });
 }
+export function useLeaderboard(enabled = true) {
+  return useQuery({
+    queryKey: ["leaderboard"],
+    queryFn: () => api.get<LeaderboardResponse>("/leaderboard"),
+    enabled,
+    retry: retryUnlessClientError,
+  });
+}
 export function useProviders() {
   return useQuery({ queryKey: ["providers"], queryFn: () => api.get<Providers>("/ai/providers") });
 }
@@ -38,7 +46,7 @@ export function useProviders() {
 /** After anything that changes progress, refresh the player, map and today. */
 export function useRefreshProgress() {
   const qc = useQueryClient();
-  return () => Promise.all(["me", "map", "today", "profile"].map((k) => qc.invalidateQueries({ queryKey: [k] })));
+  return () => Promise.all(["me", "map", "today", "profile", "leaderboard"].map((k) => qc.invalidateQueries({ queryKey: [k] })));
 }
 
 export function useLogout() {

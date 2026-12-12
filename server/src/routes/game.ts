@@ -17,7 +17,7 @@ import { activeBattle, answer, castSpell, getBattle, retreat, startBattle, start
 import { getCardImage, listCards, markSeen, setTough } from "../services/cards";
 import { buyHint } from "../services/hints";
 import { getUser, publicPlayer } from "../services/player";
-import { getProfile } from "../services/profile";
+import { getLeaderboard, getProfile } from "../services/profile";
 import { findTopic, listQuests, loadMap, saveQuest } from "../services/quest";
 import { getToday } from "../services/today";
 
@@ -186,6 +186,10 @@ gameRouter.post("/battles/:id/retreat", requireUser, async (req, res) => {
 
 gameRouter.get("/profile", requireUser, async (req, res) => {
   res.json(await getProfile(getDb(), uid(req)));
+});
+
+gameRouter.get("/leaderboard", requireUser, async (req, res) => {
+  res.json(await getLeaderboard(getDb(), uid(req)));
 });
 
 gameRouter.get("/ai/providers", requireUser, async (req, res) => {

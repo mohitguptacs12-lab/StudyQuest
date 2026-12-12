@@ -72,4 +72,17 @@ export type Profile = {
   topics: { id: number; name: string; world: string; state: NodeState; accuracy: number | null; answered: number }[];
   trophies: (Trophy & { earned: boolean })[];
 };
+export type LeaderboardEntry = {
+  rank: number;
+  name: string;
+  level: number;
+  xp: number;
+  dailyStreak: number;
+  isGuest: boolean;
+  isCurrentUser: boolean;
+};
+export type LeaderboardResponse = {
+  leaderboard: LeaderboardEntry[];
+  currentUser: LeaderboardEntry;
+};
 export type Providers = { providers: { name: ProviderName; label: string }[]; selected: ProviderName | null };

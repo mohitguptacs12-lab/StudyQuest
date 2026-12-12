@@ -1,10 +1,11 @@
 import { motion } from "motion/react";
 import { useState } from "react";
-import { GiCastle, GiFlame, GiLaurelsTrophy, GiQuill, GiScrollUnfurled, GiSpeaker, GiSpeakerOff, GiTreasureMap } from "react-icons/gi";
+import { GiCastle, GiFlame, GiLaurelsTrophy, GiPodium, GiQuill, GiScrollUnfurled, GiSpeaker, GiSpeakerOff, GiTreasureMap } from "react-icons/gi";
 import { Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
 import { useMap, useMe } from "../api/hooks";
 import { daysLabel } from "../lib/util";
 import { setSoundEnabled, sfx, soundEnabled } from "../lib/sfx";
+import { LeaderboardModal } from "./LeaderboardModal";
 import { Quill } from "./Quill";
 import { ThemeToggle } from "./ThemeToggle";
 import { LevelMedallion } from "./Seal";
@@ -21,11 +22,12 @@ const NAV = [
 export function Shell() {
   const { data: me, isLoading } = useMe();
   const loc = useLocation();
+  const [leaderboardOpen, setLeaderboardOpen] = useState(false);
   if (isLoading) return <div className="vellum min-h-full"><Quill label="Opening your journal" /></div>;
   if (!me) return <Navigate to="/" replace />;
   return (
     <div className="vellum min-h-full pb-24 md:pb-10">
-      <Hud />
+      <Hud onOpenLeaderboard={() => setLeaderboardOpen(true)} />
       {/* Fade each page in. (No exit fade: an exiting <Outlet> re-renders as the new route and can stall.) */}
       <motion.main key={loc.pathname} className="mx-auto w-full max-w-6xl px-4 pt-6 sm:px-6"
         initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}>
@@ -40,11 +42,12 @@ export function Shell() {
           </NavLink>
         ))}
       </nav>
+      <LeaderboardModal open={leaderboardOpen} onClose={() => setLeaderboardOpen(false)} />
     </div>
   );
 }
 
-function Hud() {
+function Hud({ onOpenLeaderboard }: { onOpenLeaderboard: () => void }) {
   const { data: me } = useMe();
   const { data: map } = useMap(!!me);
   const [sound, setSound] = useState(soundEnabled());
@@ -95,6 +98,16 @@ function Hud() {
               <XpBar into={me.into} needed={me.needed} className="mt-1" />
             </div>
           </div>
+          <button
+            type="button"
+            className="btn-ghost px-2.5! py-1.5! text-[14px] text-ink-soft hover:text-ink"
+            onClick={() => { sfx.tap(); onOpenLeaderboard(); }}
+            aria-label="Leaderboard"
+            title="Leaderboard"
+          >
+            <GiPodium size={21} className="text-gilt-deep dark:text-gilt" aria-hidden />
+            <span className="hidden sm:inline md:hidden lg:inline">Leaderboard</span>
+          </button>
           <ThemeToggle />
           <button className="btn-ghost p-1.5!" onClick={() => { setSoundEnabled(!sound); setSound(!sound); if (!sound) sfx.coin(); }}
             aria-label={sound ? "Mute sound" : "Turn sound on"} aria-pressed={sound}>
