@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { BIOLOGY_FINAL_QUEST } from "../src/ai/biologyFinal";
 import { DEMO_QUEST } from "../src/ai/demoContent";
+import { QuestPlanSchema } from "../src/ai/schemas";
 import { config } from "../src/config";
+import { sanitizeMermaid } from "../src/lib/mermaid";
 import { sanitizeSvg } from "../src/lib/svg";
 import { _test, findImage, pickCommons, plain } from "../src/services/images";
 
@@ -13,10 +16,17 @@ describe("sanitizeSvg", () => {
     expect(sanitizeSvg(single)).toBe(single);
     expect(sanitizeSvg("```svg\n" + ok + "\n```")).toContain("<circle");
   });
-  it("accepts every hand-drawn demo diagram unchanged", () => {
+  it("accepts every hand-drawn demo diagram unchanged, including occlusion-label SVGs", () => {
     const svgs = DEMO_QUEST.worlds.flatMap((w) => w.topics.flatMap((t) => t.cards.map((c) => c.visual?.svg).filter(Boolean)));
     expect(svgs.length).toBe(7);
     for (const s of svgs) expect(sanitizeSvg(s)).toBe(s);
+
+    const bioSvgs = BIOLOGY_FINAL_QUEST.worlds.flatMap((w) => w.topics.flatMap((t) => t.cards.map((c) => c.visual?.svg).filter(Boolean)));
+    expect(bioSvgs.length).toBeGreaterThanOrEqual(4);
+    for (const s of bioSvgs) {
+      expect(sanitizeSvg(s)).toBe(s);
+      expect(s).toContain('class="occlusion-label"');
+    }
   });
   it.each([
     ["script", ok.replace("</svg>", "<script>alert(1)</script></svg>")],
@@ -88,5 +98,48 @@ describe("picture lookup", () => {
       throw new Error("wikimedia offline");
     }));
     await expect(findImage("mountain ridge", "photo")).rejects.toThrow();
+  });
+
+  it("unified image mode sends custom User-Agent to Wikimedia Commons and falls back to Pexels API", async () => {
+    config.images.pexelsKey = "pexels-secret";
+    const calls: { url: string; headers: Record<string, string> }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      calls.push({ url, headers });
+      if (url.includes("commons.wikimedia.org")) {
+        return new Response(JSON.stringify({ query: { pages: [] } }));
+      }
+      return new Response(JSON.stringify({
+        photos: [{
+          alt: "Mitochondria microscope",
+          url: "https://www.pexels.com/photo/1",
+          photographer: "Bio Lab",
+          src: { medium: "https://images.pexels.com/photos/1/med.jpg", large: "https://images.pexels.com/photos/1/lg.jpg" },
+        }],
+      }));
+    }));
+    const img = await findImage("mitochondrion structure", "image");
+    expect(calls[0].url).toContain("commons.wikimedia.org");
+    expect(calls[0].headers["User-Agent"]).toBe(config.images.userAgent);
+    expect(calls[1].url).toContain("api.pexels.com");
+    expect(calls[1].headers.Authorization).toBe("pexels-secret");
+    expect(img).toMatchObject({ source: "pexels", url: "https://images.pexels.com/photos/1/med.jpg", author: "Bio Lab" });
+  });
+});
+
+describe("Biology Final deck & Mermaid sanitization", () => {
+  it("validates Biology Final against QuestPlanSchema", () => {
+    expect(QuestPlanSchema.safeParse(BIOLOGY_FINAL_QUEST).success).toBe(true);
+  });
+
+  it("accepts Biology Final Mermaid diagrams and rejects unsafe Mermaid definitions", () => {
+    const mermaids = BIOLOGY_FINAL_QUEST.worlds.flatMap((w) =>
+      w.topics.flatMap((t) => t.cards.map((c) => c.visual?.mermaid).filter(Boolean)),
+    );
+    expect(mermaids.length).toBeGreaterThanOrEqual(4);
+    for (const m of mermaids) expect(sanitizeMermaid(m)).toBe(m);
+    expect(sanitizeMermaid("```mermaid\nflowchart LR\n  A --> B\n```")).toBe("flowchart LR\n  A --> B");
+    expect(sanitizeMermaid("not a diagram")).toBeNull();
+    expect(sanitizeMermaid("flowchart LR\n  A[<script>alert(1)</script>] --> B")).toBeNull();
   });
 });

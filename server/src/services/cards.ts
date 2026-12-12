@@ -5,7 +5,7 @@ import { cards, users } from "../db/schema";
 import { cardXp, levelProgress } from "../engine/rules";
 import { clock } from "../lib/clock";
 import { HttpError } from "../lib/http";
-import { findImage } from "./images";
+import { resolveCardImageRecord } from "./images";
 import { grantXp, type Tx } from "./player";
 import { findTopic } from "./quest";
 
@@ -19,12 +19,19 @@ export async function listCards(db: Tx, userId: number, topicId: number) {
 
 type CardRow = typeof cards.$inferSelect;
 
-/** What the client gets: the card plus one ready-to-show picture (a found image or the AI's drawing), or none. */
+/** What the client gets: the card plus one ready-to-show visual (Mermaid, inline SVG, or cached image), or none. */
 export function publicCard(c: CardRow) {
-  const { svg, image, visualType, visualQuery, imageCheckedAt, ...rest } = c;
-  const visual = svg && (visualType === "svg" || !image)
-    ? { kind: "svg" as const, svg }
-    : image ? { kind: "image" as const, ...image } : null;
+  const { svg, mermaid, image, visualType, visualQuery, imageCheckedAt, ...rest } = c;
+  const visual =
+    mermaid && (visualType === "mermaid" || c.visualMode === "mermaid")
+      ? { kind: "mermaid" as const, mermaid }
+      : svg && (visualType === "svg" || c.visualMode === "svg" || (!image && !c.cachedImageUrl && !mermaid))
+        ? { kind: "svg" as const, svg }
+        : image
+          ? { kind: "image" as const, ...image }
+          : c.cachedImageUrl
+            ? { kind: "image" as const, url: c.cachedImageUrl, source: "wikimedia" as const, link: c.cachedImageUrl }
+            : null;
   return { ...rest, visual };
 }
 
@@ -35,13 +42,20 @@ export function publicCard(c: CardRow) {
  */
 export async function resolvePictures(db: Tx, rows: CardRow[]) {
   if (!config.images.enabled) return;
-  const todo = rows.filter((c) => !c.imageCheckedAt && !(c.visualType === "svg" && c.svg));
+  const todo = rows.filter(
+    (c) =>
+      !c.cachedImageUrl &&
+      !c.imageCheckedAt &&
+      !(c.visualType === "svg" && c.svg) &&
+      !(c.visualType === "mermaid" && c.mermaid) &&
+      c.visualMode !== "svg" &&
+      c.visualMode !== "mermaid",
+  );
   await Promise.all(todo.map(async (c) => {
-    try {
-      const image = await findImage(c.visualQuery || c.front, c.visualType === "photo" ? "photo" : "diagram");
-      const [u] = await db.update(cards).set({ image, imageCheckedAt: clock.now() }).where(eq(cards.id, c.id)).returning();
-      Object.assign(c, u);
-    } catch { /* offline or rate-limited: keep the emoji for now and try again on the next visit */ }
+    const kind = c.visualType === "photo" ? "photo" : c.visualType === "diagram" ? "diagram" : "image";
+    const query = c.visualQuery || (c.visualMode === "image" ? c.visualContent : null) || c.front;
+    const { card } = await resolveCardImageRecord(db, c.id, query, { kind, allowOtherProviders: true });
+    if (card) Object.assign(c, card);
   }));
 }
 
@@ -82,4 +96,12 @@ export async function setTough(db: Tx, userId: number, cardId: number, tough: bo
   await findCard(db, userId, cardId);
   const [card] = await db.update(cards).set({ tough }).where(eq(cards.id, cardId)).returning();
   return { card: publicCard(card) };
+}
+
+/** Resolve (or return cached) Wikimedia image URL for a single card owned by the player. */
+export async function getCardImage(db: Tx, userId: number, cardId: number, query?: string) {
+  const c = await findCard(db, userId, cardId);
+  const searchQuery = (query ?? c.visualQuery ?? c.visualContent ?? c.front).trim();
+  const { url, card } = await resolveCardImageRecord(db, c.id, searchQuery);
+  return { cardId: c.id, cachedImageUrl: url, card: publicCard(card ?? c) };
 }

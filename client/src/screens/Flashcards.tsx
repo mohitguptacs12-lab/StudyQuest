@@ -6,7 +6,7 @@ import { Link, useParams } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import { useCards, useRefreshProgress } from "../api/hooks";
 import type { Card, CardsResponse } from "../api/types";
-import { CardPicture, PictureCredit, usePreloadPictures } from "../components/CardPicture";
+import { FlashcardVisual, PictureCredit, usePreloadPictures } from "../components/FlashcardVisual";
 import { Quill } from "../components/Quill";
 import { clickPoint, useStartBattle } from "../lib/useStartBattle";
 import { sfx } from "../lib/sfx";
@@ -82,7 +82,7 @@ export function Flashcards() {
       else if (e.key === "ArrowLeft") go(-1);
       else if (e.key.toLowerCase() === "t") { if (!finished) void toggleTough(); }
       else if (e.key === " " || e.key === "Enter") {
-        if (target.closest("button,a") && !target.closest("[data-card-flip]")) return;
+        if (target.closest("button,a,[role='button']") && !target.matches("[data-card-flip]")) return;
         if (!finished) { e.preventDefault(); void flip(); }
       }
     };
@@ -128,23 +128,26 @@ export function Flashcards() {
               initial={{ x: dir * 260, opacity: 0, rotate: dir * 6 }} animate={{ x: 0, opacity: 1, rotate: 0 }}
               exit={{ x: -dir * 320, opacity: 0, rotate: -dir * 10, transition: { duration: 0.25 } }}
               transition={{ type: "spring", stiffness: 300, damping: 28 }}>
-              <motion.button data-card-flip className="relative h-full w-full [transform-style:preserve-3d]" onClick={() => void flip()}
+              <motion.div role="button" tabIndex={0} data-card-flip className="relative h-full w-full cursor-pointer [transform-style:preserve-3d]"
+                onClick={() => void flip()}
+                onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); void flip(); } }}
                 animate={{ rotateY: flipped ? 180 : 0 }} transition={{ type: "spring", stiffness: 220, damping: 22 }}
                 aria-label={flipped ? `Answer: ${card.back}. Press to see the front again.` : `${card.front}. Press to reveal the answer.`}>
                 <Face>
                   <div className="flex min-h-0 w-full flex-1 flex-col items-center justify-center overflow-y-auto px-2 pb-6 scrollbar-thin">
-                    <CardPicture card={card} />
+                    <FlashcardVisual card={card} flipped={flipped} />
                     <p className={`max-w-lg text-balance font-serif font-semibold leading-tight text-ink ${card.visual ? "mt-3 text-2xl sm:text-3xl" : "mt-4 text-3xl sm:text-4xl"}`}>{card.front}</p>
                   </div>
                   <p className="mt-2 shrink-0 font-serif text-sm italic text-ink-soft">Tap or press space to turn the card over</p>
                 </Face>
                 <Face back>
                   <div className="flex min-h-0 w-full flex-1 flex-col items-center justify-center overflow-y-auto px-2 pb-6 scrollbar-thin">
+                    {card.visual?.kind === "svg" && <FlashcardVisual card={card} flipped={true} compact className="mb-3" />}
                     <p className="max-w-lg text-balance font-serif text-2xl leading-snug text-ink sm:text-[1.7rem]">{card.back}</p>
                   </div>
                   <p className="mt-2 shrink-0 font-serif text-sm italic text-ink-soft">{card.front}</p>
                 </Face>
-              </motion.button>
+              </motion.div>
               {card.tough && (
                 <motion.div className="pointer-events-none absolute -right-3 -top-4 rotate-12 rounded bg-wax px-3 py-1 font-display text-sm font-black text-moon-light shadow-md"
                   initial={{ scale: 2, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 500, damping: 15 }}>

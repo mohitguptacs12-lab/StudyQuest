@@ -78,6 +78,25 @@ export function Setup() {
     }
   };
 
+  const demoBiologyFinal = async () => {
+    setError(null);
+    setBusy(true);
+    sfx.stamp();
+    try {
+      const r = await api.post<{ firstTopicId: number | null; map: QuestMap }>("/demo/biology-final");
+      sessionStorage.removeItem("sq.trailDrawn");
+      await refresh();
+      sfx.victory();
+      toast("Biology Final Boss Deck loaded! Study the interactive cards or fight the boss.", "good");
+      nav(r.firstTopicId ? `/cards/${r.firstTopicId}` : "/map");
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Couldn't reach the server. Check that it's running.");
+      sfx.miss();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const field = "w-full rounded-md border-2 border-ink/45 bg-vellum-light/80 px-3 py-2.5 font-serif text-lg text-ink outline-none transition focus:border-ink focus:bg-vellum-light focus:ring-2 focus:ring-gilt";
 
   return (
@@ -126,7 +145,10 @@ export function Setup() {
         </AnimatePresence>
 
         <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
-          <button type="button" className="btn-ghost" onClick={() => void create(true)} disabled={busy}>Try the Cell Biology demo instead</button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="btn-ghost" onClick={() => void create(true)} disabled={busy}>Try the Cell Biology demo</button>
+            <button type="button" className="btn-ink" onClick={() => void demoBiologyFinal()} disabled={busy}>Demo: Biology Final Boss Deck</button>
+          </div>
           <button className="btn-ink btn-wax text-lg!" disabled={busy}>Draw my map</button>
         </div>
       </motion.form>

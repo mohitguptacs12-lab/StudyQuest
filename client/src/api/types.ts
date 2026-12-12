@@ -27,10 +27,11 @@ export type Today = {
   dailyStreak: number;
 };
 
-/** A card's picture cue: a real picture found for it (with its credit), or a simple diagram drawn by the AI. */
+/** A card's visual cue: inline SVG (with optional occlusion labels), Mermaid flowchart/cycle, or cached external image. */
 export type CardVisual =
   | { kind: "image"; url: string; source: "wikimedia" | "unsplash" | "pexels"; link: string; title?: string; author?: string; license?: string }
-  | { kind: "svg"; svg: string };
+  | { kind: "svg"; svg: string }
+  | { kind: "mermaid"; mermaid: string };
 export type Card = { id: number; topicId: number; front: string; back: string; cue: string; tough: boolean; seenAt: string | null; visual: CardVisual | null };
 export type CardsResponse = { topic: { id: number; name: string; summary: string; state: NodeState }; cards: Card[] };
 

@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { GiBrokenHeart, GiCrystalBall, GiHearts, GiLightningFrequency, GiMagicShield, GiSwordsPower, GiVanillaFlower } from "react-icons/gi";
 import type { Battle, Card, SpellKey } from "../api/types";
-import { CardPicture } from "./CardPicture";
+import { FlashcardVisual } from "./FlashcardVisual";
 
 /** Full-screen layers render into <body>: inside the shaking battle stage, "fixed" would be clipped to it. */
 export function Overlay({ children }: { children: React.ReactNode }) {
@@ -259,7 +259,7 @@ export function ScryCard({ card, onClose }: { card: Card | null; onClose: () => 
             initial={{ rotateY: 90, scale: 0.7 }} animate={{ rotateY: 0, scale: 1 }} exit={{ scale: 0.8, opacity: 0 }}
             transition={{ type: "spring", stiffness: 260, damping: 22 }} onClick={(e) => e.stopPropagation()}>
             <p className="pixel absolute left-4 top-3 flex items-center gap-1 text-[11px] text-arcane"><GiCrystalBall /> Scry</p>
-            <CardPicture card={card} />
+            <FlashcardVisual card={card} flipped={true} />
             <p className="mt-4 font-serif text-2xl font-semibold">{card.front}</p>
             <p className="mt-2 font-serif text-lg leading-snug text-ink-soft">{card.back}</p>
             <button className="btn-ink mt-5" onClick={onClose} autoFocus>Back to the fight</button>

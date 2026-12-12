@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { DB } from "../db/client";
 import { attempts, battles, cards, exams, questions, topics, worlds, xpLedger } from "../db/schema";
+import { sanitizeMermaid } from "../lib/mermaid";
 import { sanitizeSvg } from "../lib/svg";
 import type { QuestPlan } from "../ai/schemas";
 import { daysLeft, isWeak, levelFor, nodeState, readiness, recentAccuracy } from "../engine/rules";
@@ -23,9 +24,10 @@ export async function saveQuest(db: DB, userId: number, subject: string, examDat
         if (t.cards.length) {
           await tx.insert(cards).values(t.cards.map((c) => ({
             topicId: topic.id, front: c.front, back: c.back, cue: c.cue,
-            visualType: c.visual?.type ?? null,
+            visualType: c.visual?.imageKind ?? c.visual?.type ?? null,
             visualQuery: c.visual?.query.trim() || null,
             svg: c.visual?.type === "svg" ? sanitizeSvg(c.visual.svg) : null,
+            mermaid: c.visual?.type === "mermaid" ? sanitizeMermaid(c.visual.mermaid) : null,
           })));
         }
         if (t.questions.length) await tx.insert(questions).values(t.questions.map((q) => ({ ...q, topicId: topic.id })));

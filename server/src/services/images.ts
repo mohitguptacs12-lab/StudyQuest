@@ -1,14 +1,17 @@
+import { eq } from "drizzle-orm";
 import { config } from "../config";
-import type { CardImage } from "../db/schema";
+import { clock } from "../lib/clock";
+import { cards, imageCache, type CardImage } from "../db/schema";
+import type { Tx } from "./player";
 
 /**
  * Free picture lookup for flashcards. No paid image generation: we search libraries of real images.
- * - Wikimedia Commons: no key, real labeled educational diagrams (best for "diagram").
- * - Unsplash / Pexels: free keys, good photos (best for "photo": history, geography, vocabulary).
- * Each lookup is a single fast search; results are cached in memory and in the database by the caller.
+ * - Wikimedia Commons: no key, real labeled educational diagrams (with custom User-Agent header).
+ * - Unsplash / Pexels: free keys, good photos & fallback images.
+ * Results are cached both in memory and in PostgreSQL (`image_cache` + `cards.image`).
  */
 
-export type VisualKind = "diagram" | "photo";
+export type VisualKind = "diagram" | "photo" | "image";
 type Finder = (query: string, signal: AbortSignal) => Promise<CardImage | null>;
 
 const STOP = new Set(["diagram", "photo", "image", "picture", "of", "the", "a", "an", "and", "in", "on", "labeled", "labelled"]);
@@ -105,37 +108,153 @@ export function finderOrder(kind: VisualKind) {
   if (config.images.unsplashKey) photos.push(["unsplash", unsplash]);
   if (config.images.pexelsKey) photos.push(["pexels", pexels]);
   const commons: [string, Finder] = ["wikimedia", wikimedia];
-  return kind === "photo" ? [...photos, commons] : [commons];
+  if (kind === "photo") return [...photos, commons];
+  if (kind === "image") {
+    const fallbacks: [string, Finder][] = [];
+    if (config.images.pexelsKey) fallbacks.push(["pexels", pexels]);
+    if (config.images.unsplashKey) fallbacks.push(["unsplash", unsplash]);
+    return [commons, ...fallbacks];
+  }
+  return [commons];
 }
 
 // Many players get the same demo cards, so remember answers for a while.
 const memo = new Map<string, { at: number; image: CardImage | null }>();
 const MEMO_MS = 24 * 3600_000;
 
+async function readPgCache(db: Tx, key: string): Promise<{ hit: boolean; image: CardImage | null }> {
+  const [row] = await db.select().from(imageCache).where(eq(imageCache.cacheKey, key)).limit(1);
+  if (!row) return { hit: false, image: null };
+  if (Date.now() - row.checkedAt.getTime() >= MEMO_MS) return { hit: false, image: null };
+  return { hit: true, image: row.image ?? null };
+}
+
+async function writePgCache(db: Tx, key: string, kind: VisualKind, query: string, image: CardImage | null) {
+  const checkedAt = clock.now();
+  await db
+    .insert(imageCache)
+    .values({ cacheKey: key, kind, query, image, checkedAt })
+    .onConflictDoUpdate({
+      target: imageCache.cacheKey,
+      set: { kind, query, image, checkedAt },
+    });
+}
+
 /**
  * Find a picture for `query`. Returns null if no library has a good match.
+ * Checks in-memory memo and PostgreSQL `image_cache` (when `db` is provided),
+ * fetches from Wikimedia Commons (with custom User-Agent) or Pexels/Unsplash, and caches the URL.
  * Throws only if every library failed (network, quota): the caller can then try again later.
  */
-export async function findImage(query: string, kind: VisualKind): Promise<CardImage | null> {
+export async function findImage(
+  query: string,
+  kind: VisualKind,
+  db?: Tx,
+  options: { wikimediaOnly?: boolean } = {},
+): Promise<CardImage | null> {
   const q = query.trim().slice(0, 100);
   if (!q) return null;
   const key = `${kind}:${q.toLowerCase()}`;
   const hit = memo.get(key);
   if (hit && Date.now() - hit.at < MEMO_MS) return hit.image;
 
+  if (db) {
+    const pgHit = await readPgCache(db, key);
+    if (pgHit.hit) {
+      remember(key, pgHit.image);
+      return pgHit.image;
+    }
+  }
+
   let failures = 0;
-  const order = finderOrder(kind);
+  const order = options.wikimediaOnly ? ([["wikimedia", wikimedia]] as [string, Finder][]) : finderOrder(kind);
   for (const [, find] of order) {
     try {
       const image = await find(q, AbortSignal.timeout(config.images.timeoutMs));
-      if (image) { remember(key, image); return image; }
+      if (image) {
+        remember(key, image);
+        if (db) await writePgCache(db, key, kind, q, image);
+        return image;
+      }
     } catch {
       failures++;
     }
   }
   if (failures > 0) throw new Error("Picture lookup failed");
   remember(key, null);
+  if (db) await writePgCache(db, key, kind, q, null);
   return null;
+}
+
+/** Backend helper to fetch a flashcard image from Wikimedia Commons or Pexels and cache its URL in PostgreSQL. */
+export async function fetchAndCacheCardImage(db: Tx, query: string, kind: VisualKind = "image"): Promise<CardImage | null> {
+  return findImage(query, kind, db);
+}
+
+export type CardRow = typeof cards.$inferSelect;
+
+/**
+ * Resolve a flashcard's image URL: checks `cards.cachedImageUrl` first, otherwise queries
+ * Wikimedia Commons (with custom User-Agent), persists `cachedImageUrl` in PostgreSQL/PGlite,
+ * and returns `null` gracefully if Wikimedia returns no results or fails.
+ */
+export async function resolveCardImageRecord(
+  db: Tx,
+  cardId: number,
+  query: string,
+  options: { kind?: VisualKind; allowOtherProviders?: boolean } = {},
+): Promise<{ url: string | null; card: CardRow | null }> {
+  const [card] = await db.select().from(cards).where(eq(cards.id, cardId)).limit(1);
+  if (!card) return { url: null, card: null };
+  if (card.cachedImageUrl) return { url: card.cachedImageUrl, card };
+  if (card.image?.url) {
+    const [updated] = await db
+      .update(cards)
+      .set({ cachedImageUrl: card.image.url })
+      .where(eq(cards.id, cardId))
+      .returning();
+    return { url: card.image.url, card: updated ?? card };
+  }
+
+  const searchQuery = (query || card.visualQuery || card.visualContent || card.front).trim();
+  if (!searchQuery) return { url: null, card };
+
+  const kind: VisualKind =
+    options.kind ?? (card.visualType === "photo" ? "photo" : card.visualType === "diagram" ? "diagram" : "image");
+
+  try {
+    const image = await findImage(searchQuery, kind, db, {
+      wikimediaOnly: !options.allowOtherProviders,
+    });
+    const url = image?.url ?? null;
+    const [updated] = await db
+      .update(cards)
+      .set({
+        cachedImageUrl: url,
+        image,
+        imageCheckedAt: clock.now(),
+      })
+      .where(eq(cards.id, cardId))
+      .returning();
+    return { url, card: updated ?? card };
+  } catch {
+    // Wikimedia request failed or timed out: return null gracefully so the frontend falls back safely.
+    return { url: null, card };
+  }
+}
+
+/**
+ * Look up a flashcard's image URL by flashcard ID and search query.
+ * Returns `cachedImageUrl` immediately if present, otherwise queries Wikimedia Commons and caches it.
+ */
+export async function resolveCardImageUrl(
+  db: Tx,
+  cardId: number,
+  query: string,
+  options: { kind?: VisualKind; allowOtherProviders?: boolean } = {},
+): Promise<string | null> {
+  const { url } = await resolveCardImageRecord(db, cardId, query, options);
+  return url;
 }
 
 function remember(key: string, image: CardImage | null) {

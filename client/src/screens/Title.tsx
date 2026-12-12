@@ -55,6 +55,23 @@ export function Title() {
     }
   };
 
+  const demoBiologyFinal = async () => {
+    setBusy(true);
+    sfx.stamp();
+    try {
+      const r = await api.post<{ player: Player; firstTopicId: number | null; map: QM }>("/demo/biology-final");
+      qc.setQueryData(["me"], r.player);
+      qc.setQueryData(["map"], r.map);
+      sfx.victory();
+      nav(r.firstTopicId ? `/cards/${r.firstTopicId}` : "/map");
+    } catch (err) {
+      toast(err instanceof ApiError ? err.message : "Couldn't reach the server. Check that it's running.", "bad");
+      sfx.miss();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="vellum relative min-h-full overflow-hidden">
       <div className="absolute right-5 top-5 z-20"><ThemeToggle /></div>
@@ -76,6 +93,9 @@ export function Title() {
           <motion.div className="mt-8 flex flex-wrap items-center gap-3" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1.1 }}>
             <button className="btn-ink btn-wax text-lg!" onClick={guest} disabled={busy}>
               {busy ? "Opening your journal…" : "Play as a guest"}
+            </button>
+            <button className="btn-ink" onClick={demoBiologyFinal} disabled={busy}>
+              Demo: Biology Final
             </button>
             <button className="btn-ink" onClick={() => { sfx.tap(); setDialog("register"); }}>Create an account</button>
             <button className="btn-ghost" onClick={() => { sfx.tap(); setDialog("login"); }}>Log in</button>

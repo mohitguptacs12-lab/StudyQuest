@@ -22,6 +22,20 @@
       "when": 1796993211904,
       "tag": "0002_battle_feel",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797009105124,
+      "tag": "0003_previous_red_ghost",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797017519587,
+      "tag": "0004_swift_dakota_north",
+      "breakpoints": true
     }
   ]
 }

@@ -29,6 +29,19 @@ export function clearSession(res: Response) {
   res.clearCookie(COOKIE, { httpOnly: true, sameSite: "lax", secure: config.isProd, path: "/" });
 }
 
+export function sessionUserId(req: Request): number | null {
+  const header = req.headers.authorization;
+  const token = req.cookies?.[COOKIE] ?? (header?.startsWith("Bearer ") ? header.slice(7) : undefined);
+  if (!token) return null;
+  try {
+    const payload = jwt.verify(token, config.jwtSecret) as { sub?: unknown };
+    const id = Number(payload.sub);
+    return Number.isInteger(id) && id > 0 ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Accepts the httpOnly cookie, or `Authorization: Bearer <token>` (handy for scripts/tests). */
 export function requireUser(req: Request, _res: Response, next: NextFunction) {
   const header = req.headers.authorization;

@@ -2,17 +2,19 @@ import { asc, eq } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
 import { availableProviders, hasProvider, withAI } from "../ai";
+import { BIOLOGY_FINAL_QUEST, BIOLOGY_FINAL_SUBJECT } from "../ai/biologyFinal";
 import { DEMO_SUBJECT } from "../ai/demoContent";
 import { demoProvider } from "../ai/demo";
 import { config } from "../config";
 import { getDb } from "../db/client";
 import { questions, users } from "../db/schema";
-import { requireUser, uid } from "../lib/auth";
+import { seedBiologyFinalForUser } from "../db/seed";
+import { requireUser, sessionUserId, setSession, uid } from "../lib/auth";
 import { clock } from "../lib/clock";
 import { HttpError, intParam, parse } from "../lib/http";
 import { fileToText, upload } from "../lib/upload";
 import { activeBattle, answer, castSpell, getBattle, retreat, startBattle, startQuestionTimer } from "../services/battle";
-import { listCards, markSeen, setTough } from "../services/cards";
+import { getCardImage, listCards, markSeen, setTough } from "../services/cards";
 import { buyHint } from "../services/hints";
 import { getUser, publicPlayer } from "../services/player";
 import { getProfile } from "../services/profile";
@@ -31,7 +33,7 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD").refine((s)
 
 /**
  * Create a quest. JSON or multipart (field `file`: PDF/.txt/.md).
- * { subject, examDate, notes?, demo? } — demo=true (or no notes and no AI key) builds the Cell Biology demo.
+ * { subject, examDate, notes?, demo?, preset? } — demo=true builds Cell Biology; preset="biology-final" builds the Biology Final Boss Deck.
  */
 gameRouter.post("/quests", requireUser, upload.single("file"), async (req, res) => {
   const body = parse(z.object({
@@ -39,13 +41,14 @@ gameRouter.post("/quests", requireUser, upload.single("file"), async (req, res) 
     examDate: day,
     notes: z.string().max(200_000).optional().default(""),
     demo: z.union([z.boolean(), z.enum(["true", "false"]).transform((v) => v === "true")]).optional(),
+    preset: z.enum(["cell-biology", "biology-final"]).optional(),
   }), req.body);
   if (body.examDate < clock.today()) throw new HttpError(400, "The exam date can't be in the past.", "invalid_request");
 
   let notes = body.notes;
   if (req.file) {
     const extracted = (await fileToText(req.file)).trim();
-    if (!extracted && !notes.trim() && body.demo !== true) {
+    if (!extracted && !notes.trim() && body.demo !== true && !body.preset) {
       throw new HttpError(400, "That file had no readable text (scanned PDFs aren't supported yet). Paste your notes instead.", "empty_file");
     }
     notes = extracted ? `${notes}\n\n${extracted}` : notes;
@@ -54,7 +57,11 @@ gameRouter.post("/quests", requireUser, upload.single("file"), async (req, res) 
 
   const db = getDb();
   const user = await getUser(db, uid(req));
-  const useDemo = body.demo === true;
+  if (body.preset === "biology-final") {
+    const exam = await saveQuest(db, user.id, body.subject ?? BIOLOGY_FINAL_SUBJECT, body.examDate, structuredClone(BIOLOGY_FINAL_QUEST));
+    return void res.status(201).json({ provider: "demo", fellBack: false, demo: true, map: await loadMap(db, user.id, exam.id) });
+  }
+  const useDemo = body.demo === true || body.preset === "cell-biology";
   if (!useDemo && !notes && !body.subject) {
     throw new HttpError(400, "Add your notes, upload a file, or at least name the subject.", "invalid_request");
   }
@@ -66,6 +73,24 @@ gameRouter.post("/quests", requireUser, upload.single("file"), async (req, res) 
 
   const exam = await saveQuest(db, user.id, provider === "demo" && !useDemo ? DEMO_SUBJECT : subject, body.examDate, plan);
   res.status(201).json({ provider, fellBack, demo: provider === "demo", map: await loadMap(db, user.id, exam.id) });
+});
+
+/** One-click demo: ensures a player session and seeds the pre-built "Biology Final" Boss Deck. */
+gameRouter.post("/demo/biology-final", async (req, res) => {
+  const db = getDb();
+  const existingId = sessionUserId(req);
+  let user = existingId ? (await db.select().from(users).where(eq(users.id, existingId)))[0] : undefined;
+  if (!user) {
+    const num = Math.floor(100 + Math.random() * 900);
+    [user] = await db.insert(users).values({ name: `Biology Explorer #${num}`, isGuest: true }).returning();
+    setSession(res, user.id);
+  }
+  const { exam, firstTopicId } = await seedBiologyFinalForUser(db, user.id, { resolveImages: false });
+  res.status(201).json({
+    player: publicPlayer(user),
+    firstTopicId,
+    map: await loadMap(db, user.id, exam.id),
+  });
 });
 
 gameRouter.get("/quests", requireUser, async (req, res) => {
@@ -84,6 +109,11 @@ gameRouter.get("/today", requireUser, async (req, res) => {
 
 gameRouter.get("/topics/:id/cards", requireUser, async (req, res) => {
   res.json(await listCards(getDb(), uid(req), intParam(req, "id")));
+});
+
+gameRouter.get("/cards/:id/image", requireUser, async (req, res) => {
+  const { query } = parse(z.object({ query: z.string().trim().max(100).optional() }), req.query);
+  res.json(await getCardImage(getDb(), uid(req), intParam(req, "id"), query));
 });
 
 gameRouter.post("/cards/:id/seen", requireUser, async (req, res) => {

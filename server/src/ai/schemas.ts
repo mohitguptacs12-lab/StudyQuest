@@ -12,13 +12,15 @@ export const QuestionSchema = z.object({
   message: "options must be 4 distinct answers",
 });
 
-export const VISUAL_TYPES = ["diagram", "photo", "svg"] as const;
+export const VISUAL_TYPES = ["svg", "mermaid", "image", "diagram", "photo"] as const;
 
 /** The picture cue for a card. Lenient: a bad visual never fails the whole quest, it just falls back to the emoji. */
 export const VisualSchema = z.object({
-  type: z.enum(VISUAL_TYPES).catch("diagram"),
+  type: z.enum(VISUAL_TYPES).catch("image"),
   query: z.string().transform((s) => s.trim().slice(0, 100)).catch(""),
-  svg: z.string().catch(""),
+  svg: z.string().optional().catch(""),
+  mermaid: z.string().transform((s) => s.trim().slice(0, 4000)).optional().catch(undefined),
+  imageKind: z.enum(["diagram", "photo"]).optional().catch(undefined),
 });
 
 export const CardSchema = z.object({

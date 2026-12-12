@@ -12,6 +12,7 @@
     "dev:client": "npm run dev -w client",
     "build": "npm run build -w client",
     "test": "npm test -w server",
+    "seed": "npm run db:seed -w server",
     "ai:check": "npm run ai:check -w server"
   },
   "devDependencies": {

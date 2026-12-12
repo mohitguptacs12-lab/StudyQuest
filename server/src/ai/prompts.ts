@@ -16,10 +16,11 @@ const WireQuestion = z.object({
   explanation: z.string().describe("Why the answer is right, one or two sentences"),
 });
 const WireVisual = z.object({
-  type: z.enum(["diagram", "photo", "svg"]).describe(
-    "diagram = a real labeled diagram looked up on Wikimedia Commons; photo = a real-world photo; svg = you draw a simple diagram yourself in `svg`"),
+  type: z.enum(["svg", "mermaid", "image", "diagram", "photo"]).describe(
+    "svg = inline SVG diagram (may use class=\"occlusion-label\" on answer labels to blur until flipped/clicked); mermaid = Mermaid.js flowchart/cycle; image/diagram/photo = real diagram or photo looked up on Wikimedia Commons or Pexels"),
   query: z.string().describe("2-5 word English image search phrase naming the concept, e.g. 'mitochondria diagram' or 'Great Wall of China'"),
   svg: z.string().describe("Only when type is svg: a minimal inline SVG following the system rules. Otherwise an empty string."),
+  mermaid: z.string().describe("Only when type is mermaid: a Mermaid flowchart or cycle definition (e.g. 'flowchart LR\\n  A[Glucose] --> B[Pyruvate]'). Otherwise an empty string."),
 });
 const WireCard = z.object({
   front: z.string().describe("A key term or short prompt"),
@@ -53,9 +54,10 @@ Rules:
 - Use the student's language and level. Keep text short: it is shown on game cards.
 
 Picture cues (each card's "visual"): pair every concept with a picture that helps it stick.
-- type "diagram" for structures, processes and labeled science; "photo" for real places, people, objects, artworks and events; "svg" only for a simple idea you can draw clearly yourself (a cycle, a timeline, a graph's shape, a process with arrows). Use "svg" for at most one card in four.
-- query: always fill it, even for svg (it is the fallback). Name the concept itself in English; add "diagram" for diagrams.
-- svg: "" unless type is "svg". Then: one <svg> root with xmlns="http://www.w3.org/2000/svg" and viewBox="0 0 240 160", under 2500 characters, only rect, circle, ellipse, line, polyline, polygon, path, text and g elements. Strokes #1E2340; fills from #E2B340, #3E8E7E, #9E2B25, #8FB0BE, #F1E4C2; short labels with font-family="sans-serif" and font-size 11 or more. No scripts, style elements, links, images, foreignObject or animation.`;
+- type "image" (or "diagram"/"photo") for structures, real places, people, objects, artworks and labeled science; "mermaid" for multi-step processes, metabolic pathways, timelines and cycles; "svg" for a simple concept you can draw clearly yourself (optionally adding class="occlusion-label" to key answer <text> or <g> labels so they blur until flipped or clicked). Use "svg" for at most one card in four.
+- query: always fill it, even for svg/mermaid (it is the fallback). Name the concept itself in English; add "diagram" for diagrams.
+- mermaid: "" unless type is "mermaid". Then: a clean Mermaid flowchart (e.g. "flowchart LR" or "flowchart TD") with short node labels.
+- svg: "" unless type is "svg". Then: one <svg> root with xmlns="http://www.w3.org/2000/svg" and viewBox="0 0 240 160", under 2500 characters, only rect, circle, ellipse, line, polyline, polygon, path, text and g elements. Strokes #1E2340; fills from #E2B340, #3E8E7E, #9E2B25, #8FB0BE, #F1E4C2; short labels with font-family="sans-serif" and font-size 11 or more (mark hidden quiz labels with class="occlusion-label"). No scripts, style elements, links, images, foreignObject or animation.`;
 
 export function questUser(input: QuestInput) {
   return input.notes

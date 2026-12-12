@@ -1,3 +1,4 @@
+import type { CardImage, CardVisualType, VisualMode } from "@sq/shared";
 import { sql } from "drizzle-orm";
 import {
   boolean, date, index, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex,
@@ -61,16 +62,34 @@ export const cards = pgTable("cards", {
   cue: text("cue").notNull().default("📜"),
   tough: boolean("tough").notNull().default(false),
   seenAt: timestamp("seen_at", { withTimezone: true }),
-  /** Picture cue planned by the AI: look up a "diagram" or "photo" with `visualQuery`, or draw it ("svg"). */
-  visualType: text("visual_type").$type<"diagram" | "photo" | "svg">(),
+  /** Normalized visual mode for the flashcard: "svg" | "mermaid" | "image". */
+  visualMode: text("visual_mode").$type<VisualMode>(),
+  /** Visual payload or search query string (inline SVG, Mermaid definition, or image query). */
+  visualContent: text("visual_content"),
+  /** Direct cached image URL persisted alongside image metadata. */
+  cachedImageUrl: text("cached_image_url"),
+  /** Visual mode: "svg" (inline SVG with optional occlusion), "mermaid" (flowchart/cycle), or "image" / "diagram" / "photo". */
+  visualType: text("visual_type").$type<CardVisualType>(),
   visualQuery: text("visual_query"),
-  /** AI-drawn diagram, already sanitized. Shown as an <img>, never inlined. */
+  /** AI-drawn diagram, already sanitized. */
   svg: text("svg"),
+  /** Mermaid.js flowchart/cycle definition for visualType = "mermaid". */
+  mermaid: text("mermaid"),
   /** The picture found for `visualQuery` (Wikimedia Commons, Unsplash or Pexels), with its credit. */
   image: jsonb("image").$type<CardImage>(),
   /** When the lookup ran; null = not tried yet. */
   imageCheckedAt: timestamp("image_checked_at", { withTimezone: true }),
 }, (t) => [index("cards_topic_idx").on(t.topicId)]);
+
+/** Cached external image lookups (Wikimedia Commons / Pexels / Unsplash) persisted in PostgreSQL. */
+export const imageCache = pgTable("image_cache", {
+  id: serial("id").primaryKey(),
+  cacheKey: text("cache_key").notNull().unique(),
+  kind: text("kind").$type<"diagram" | "photo" | "image">().notNull(),
+  query: text("query").notNull(),
+  image: jsonb("image").$type<CardImage | null>(),
+  checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 export type BattleEffects = {
   shield?: boolean; double?: boolean; banished?: { questionId: number; options: number[] };
@@ -78,15 +97,7 @@ export type BattleEffects = {
   shown?: number;
 };
 
-export type CardImage = {
-  url: string;
-  source: "wikimedia" | "unsplash" | "pexels";
-  /** Page to credit/link to (file page or photographer page). */
-  link: string;
-  title?: string;
-  author?: string;
-  license?: string;
-};
+export type { CardImage };
 
 export const questions = pgTable("questions", {
   id: serial("id").primaryKey(),
